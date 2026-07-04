@@ -1,39 +1,39 @@
-<img src="http://www.highoncoding.com/articleimages/Daily5Screenshot.png"></img>
+# Daily5
 
+Daily5 is a deliberately small daily task app. Each day has five task slots, centered on today with five days before and five days after available for planning and review.
 
-<h1>Daily5</h1>
+## Current Direction
 
+- iOS 26+.
+- iPhone 16 Pro-class devices and newer.
+- SwiftUI app lifecycle.
+- SwiftData local store.
+- Fresh-start v3 data model; legacy Objective-C/FMDatabase/Core Data migration paths are no longer active.
+- Local-first behavior for now. Cloud sync and cross-device surfaces are future work.
 
-Unapologetically Simple Task Management List!
+## Core Behavior
 
-Are you tired of piling up tasks in endless todo list applications? The more tasks you have the more anxious you will feel!
+- Single tap a slot to select and edit it.
+- Double tap a filled slot to mark it complete or incomplete.
+- Hold a slot and drag upward to mark it as daily/repeating through the visible future window.
+- Use the left/right controls to move by day.
+- Use `Today` to return to the current day.
+- Delete all task text in a selected slot to remove that task.
 
-Daily5 is designed to focus on daily accomplishments! The one of a kind beautiful interface allows you to add at most five tasks for a given day. Why only five? Well, life is short and we want you to enjoy it life rather then thinking about incomplete chores.
+## Project Notes
 
-Features:
+- `Daily5App.swift` configures the SwiftData container.
+- `ContentView.swift` owns day navigation and the visible task query window.
+- `DayView.swift` owns the five-slot editing UI.
+- `TaskStore.swift` contains task save, completion, repeat, and count helpers.
+- `TaskCircleView.swift` draws the slot indicators directly in SwiftUI.
+- `v1toV2.md` explains why the legacy implementation was abandoned.
+- `v2tov3.md` documents the current v3 rebuild decisions and fixes.
 
-- One of a kind user interface which is attracted by the laws of gravity
-- Plan for five days ahead
-- Travel through time for up to 5 days in the past
+## Verification
 
-Usage:
+The current local build check is:
 
-- Double tap to toggle between complete and incomplete state
-- Delete the text of the task to remove it 
-
-<h2>Daily5 on the App Store</h2><br>
-<a href="https://itunes.apple.com/us/app/daily5/id723801492?mt=8">Daily5 on the App Store</a>
-
-<h2>Daily5 Video</h2><br>
-<a href="http://www.youtube.com/watch?v=oRrxTDO-d0w">Daily5 Video on YouTube</a>
-
-<h2>License</h2> <br>
-You are free to use the code and build your new awesome apps. You are NOT allowed to post the same project on the App Store. You are also NOT allowed to use the icons, images etc in your own projects. You are also NOT allowed to sell the code.
-
-
-
-
-
-
- 
-
+```sh
+/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project Daily5.xcodeproj -scheme Daily5 -configuration Debug -destination generic/platform=iOS -derivedDataPath ./.DerivedData CODE_SIGNING_ALLOWED=NO build
+```
