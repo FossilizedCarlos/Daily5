@@ -1,22 +1,38 @@
+import SwiftData
 import SwiftUI
 
 struct SettingsView: View {
-    @EnvironmentObject private var store: TaskStore
+    @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    @State private var importResult: LegacyImportResult?
-    @State private var showingAlert = false
+    @Query private var tasks: [DailyTask]
+    @State private var isShowingDeleteNotice = false
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Legacy Import") {
-                    Text("By default, this app starts fresh. If you have a legacy Daily5 database in Documents, you can import it here.")
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                    Button("Import Legacy Data") {
-                        importResult = store.importLegacyData()
-                        showingAlert = true
+            ZStack {
+                Form {
+                    Section("Daily5") {
+                        LabeledContent("Platform", value: "iPhone 16 Pro, iOS 26")
+                        LabeledContent("Version", value: "3")
                     }
+
+                    Section("Data") {
+                        Button("Delete All Data", role: .destructive) {
+                            deleteAllData()
+                        }
+                        .disabled(tasks.isEmpty)
+                    }
+                }
+
+                if isShowingDeleteNotice {
+                    Text("Deleted all data")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 12)
+                        .background(.black.opacity(0.78))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 }
             }
             .navigationTitle("Settings")
@@ -27,10 +43,31 @@ struct SettingsView: View {
                     }
                 }
             }
-            .alert("Legacy Import", isPresented: $showingAlert) {
-                Button("OK", role: .cancel) { }
-            } message: {
-                Text(importResult?.summary ?? "No results available.")
+        }
+    }
+
+    private func deleteAllData() {
+        for task in tasks {
+            modelContext.delete(task)
+        }
+
+        do {
+            try modelContext.save()
+            showDeleteNotice()
+        } catch {
+            assertionFailure("Failed to delete Daily5 data: \(error)")
+        }
+    }
+
+    private func showDeleteNotice() {
+        withAnimation(.snappy(duration: 0.18)) {
+            isShowingDeleteNotice = true
+        }
+
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.2))
+            withAnimation(.snappy(duration: 0.18)) {
+                isShowingDeleteNotice = false
             }
         }
     }

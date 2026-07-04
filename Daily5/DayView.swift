@@ -1,19 +1,14 @@
+import SwiftData
 import SwiftUI
-import CoreData
 
 struct DayView: View {
-    @EnvironmentObject private var store: TaskStore
+    let dayStart: Date
+    let tasks: [DailyTask]
+    let allTasks: [DailyTask]
 
-    private let dayOffset: Int
-    private let baseDate: Date
-    private let dayStart: Date
-
-    @FetchRequest private var tasks: FetchedResults<TaskEntity>
-
-    @State private var selectedIndex: Int?
+    @Environment(\.modelContext) private var modelContext
+    @State private var selectedIndex = 0
     @State private var draftText = ""
-    @State private var bounceIndex: Int?
-    @State private var bouncePhase = false
     @FocusState private var isEditorFocused: Bool
 
     private static let dateFormatter: DateFormatter = {
@@ -24,22 +19,12 @@ struct DayView: View {
         return formatter
     }()
 
-    init(dayOffset: Int, baseDate: Date) {
-        self.dayOffset = dayOffset
-        self.baseDate = baseDate
-        let calendar = Calendar.current
-        let dayDate = calendar.date(byAdding: .day, value: dayOffset, to: baseDate) ?? baseDate
-        let start = calendar.startOfDay(for: dayDate)
-        self.dayStart = start
-        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
-        _tasks = FetchRequest(
-            sortDescriptors: [NSSortDescriptor(keyPath: \TaskEntity.taskIndex, ascending: true)],
-            predicate: NSPredicate(format: "taskDate >= %@ AND taskDate < %@", start as NSDate, end as NSDate)
-        )
+    private var slots: [TaskSlot] {
+        DailyTaskStore.slots(from: tasks)
     }
 
-    private var slots: [TaskSlot] {
-        store.slots(from: Array(tasks))
+    private var selectedSlot: TaskSlot {
+        slots[selectedIndex]
     }
 
     private var isToday: Bool {
@@ -47,20 +32,25 @@ struct DayView: View {
     }
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 18) {
             dateBanner
 
-            Spacer(minLength: 10)
-
             editorSection
+                .frame(maxHeight: isEditorFocused ? 140 : 220)
 
-            Spacer(minLength: 10)
+            Spacer(minLength: 0)
 
             circleRow
         }
         .padding(.horizontal, 20)
-        .padding(.top, 24)
-        .padding(.bottom, 24)
+        .padding(.top, 62)
+        .padding(.bottom, isEditorFocused ? 18 : 26)
+        .onAppear {
+            syncDraftText()
+        }
+        .onDisappear {
+            commitDraft()
+        }
         .onChange(of: selectedIndex) {
             syncDraftText()
         }
@@ -69,77 +59,85 @@ struct DayView: View {
                 commitDraft()
             }
         }
+        .onChange(of: tasks.map(\.modifiedAt)) {
+            syncDraftTextIfNeeded()
+        }
     }
 
     private var dateBanner: some View {
         Text(Self.dateFormatter.string(from: dayStart))
-            .font(.system(size: 28, weight: .regular, design: .rounded))
-            .foregroundColor(isToday ? .white : Color(red: 17 / 255, green: 129 / 255, blue: 178 / 255))
+            .font(.system(size: 27, weight: .regular, design: .rounded))
+            .foregroundColor(isToday ? .white : Color(red: 0.067, green: 0.506, blue: 0.698))
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
+            .padding(.vertical, 7)
             .background(isToday ? Color.orange : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 
     private var editorSection: some View {
-        ZStack(alignment: .topLeading) {
-            TextEditor(text: $draftText)
-                .font(.system(size: 32, weight: .light, design: .default))
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: 160, maxHeight: 200)
-                .opacity(selectedIndex == nil ? 0.2 : 1.0)
-                .disabled(selectedIndex == nil)
-                .focused($isEditorFocused)
-                .scrollContentBackground(.hidden)
-                .toolbar {
-                    ToolbarItemGroup(placement: .keyboard) {
-                        Spacer()
-                        Button("Done") {
-                            isEditorFocused = false
-                        }
-                    }
+        TextField(
+            "",
+            text: $draftText,
+            prompt: Text("Add New Task")
+                .foregroundColor(Color.black.opacity(0.38)),
+            axis: .vertical
+        )
+        .font(.system(size: 31, weight: .regular))
+        .foregroundColor(Color.black.opacity(0.78))
+        .multilineTextAlignment(.center)
+        .textFieldStyle(.plain)
+        .lineLimit(1...4)
+        .frame(maxWidth: .infinity, alignment: .top)
+        .focused($isEditorFocused)
+        .autocorrectionDisabled()
+        .textInputAutocapitalization(.sentences)
+        .submitLabel(.return)
+        .onSubmit {
+            commitDraft()
+            isEditorFocused = false
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Save") {
+                    commitDraft()
+                    isEditorFocused = false
                 }
-
-            if shouldShowPlaceholder {
-                Text("Add New Task")
-                    .font(.system(size: 32, weight: .light, design: .default))
-                    .foregroundColor(.gray)
-                    .opacity(0.35)
-                    .frame(maxWidth: .infinity, minHeight: 160, alignment: .top)
-                    .padding(.top, 8)
             }
         }
     }
 
     private var circleRow: some View {
         HStack {
-            ForEach(0..<5, id: \.self) { index in
-                let slot = slots[index]
-                VStack(spacing: 6) {
+            ForEach(slots) { slot in
+                VStack(spacing: 7) {
                     TaskCircleView(
                         isCompleted: slot.isCompleted,
                         isPlaceholder: slot.isPlaceholder,
-                        isSelected: selectedIndex == index,
-                        isBouncing: bounceIndex == index && bouncePhase
-                    )
-                    .onTapGesture(count: 1) {
-                        handleSelect(index: index)
-                    }
-                    .highPriorityGesture(
-                        TapGesture(count: 2).onEnded {
-                            if let task = slot.task {
-                                store.toggleCompletion(for: task)
-                            }
-                        }
+                        isSelected: selectedIndex == slot.index,
+                        isDaily: slot.task?.isDaily ?? false
                     )
 
                     Circle()
-                        .fill(Color(red: 31 / 255, green: 141 / 255, blue: 255 / 255))
+                        .fill(Color(red: 0.122, green: 0.553, blue: 1.0))
                         .frame(width: 6, height: 6)
-                        .opacity(selectedIndex == index ? 1.0 : 0.35)
+                        .opacity(selectedIndex == slot.index ? 1.0 : 0.42)
                 }
+                .frame(width: 48, height: 64)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    handleSelect(index: slot.index, focusEditor: true)
+                }
+                .highPriorityGesture(TapGesture(count: 2).onEnded {
+                    if let task = slot.task {
+                        DailyTaskStore.toggleCompletion(for: task, context: modelContext)
+                    } else {
+                        handleSelect(index: slot.index, focusEditor: true)
+                    }
+                })
+                .simultaneousGesture(dailyDragGesture(for: slot))
 
-                if index < 4 {
+                if slot.index < 4 {
                     Spacer()
                 }
             }
@@ -147,47 +145,78 @@ struct DayView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private var shouldShowPlaceholder: Bool {
-        guard let selectedIndex else { return false }
-        let slot = slots[selectedIndex]
-        return slot.isPlaceholder && !isEditorFocused
-    }
-
-    private func handleSelect(index: Int) {
-        if isEditorFocused {
+    private func handleSelect(index: Int, focusEditor: Bool) {
+        if isEditorFocused && index != selectedIndex {
             commitDraft()
-            isEditorFocused = false
         }
         selectedIndex = index
-        triggerBounce(index: index)
+        draftText = slots[index].title
+        if focusEditor {
+            isEditorFocused = true
+        }
+    }
+
+    private func dailyDragGesture(for slot: TaskSlot) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.36)
+            .sequenced(before: DragGesture(minimumDistance: 12, coordinateSpace: .local))
+            .onEnded { value in
+                guard case let .second(true, drag?) = value else { return }
+                guard drag.translation.height < -36, abs(drag.translation.height) > abs(drag.translation.width) else { return }
+                toggleDaily(for: slot)
+            }
+    }
+
+    private func toggleDaily(for slot: TaskSlot) {
+        if isEditorFocused {
+            commitDraft()
+        }
+
+        let task = slot.task ?? taskFromSelectedDraft(for: slot)
+        guard let task else {
+            handleSelect(index: slot.index, focusEditor: true)
+            return
+        }
+
+        DailyTaskStore.toggleDailyForward(for: task, allTasks: allTasks, context: modelContext)
+    }
+
+    private func taskFromSelectedDraft(for slot: TaskSlot) -> DailyTask? {
+        guard slot.index == selectedIndex else { return nil }
+        return DailyTaskStore.saveTask(
+            title: draftText,
+            dayStart: dayStart,
+            slotIndex: selectedIndex,
+            existing: selectedSlot.task,
+            context: modelContext
+        )
     }
 
     private func syncDraftText() {
-        guard let selectedIndex else {
-            draftText = ""
-            return
-        }
-        let slot = slots[selectedIndex]
-        draftText = slot.title
+        draftText = selectedSlot.title
+    }
+
+    private func syncDraftTextIfNeeded() {
+        guard !isEditorFocused else { return }
+        syncDraftText()
     }
 
     private func commitDraft() {
-        guard let selectedIndex else { return }
-        let slot = slots[selectedIndex]
         let trimmed = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
-        store.saveTask(title: trimmed, for: dayStart, index: selectedIndex, existing: slot.task)
+        if trimmed.isEmpty && selectedSlot.task == nil {
+            draftText = ""
+            return
+        }
+        if trimmed == selectedSlot.title {
+            draftText = trimmed
+            return
+        }
+        DailyTaskStore.saveTask(
+            title: trimmed,
+            dayStart: dayStart,
+            slotIndex: selectedIndex,
+            existing: selectedSlot.task,
+            context: modelContext
+        )
         draftText = trimmed
-    }
-
-    private func triggerBounce(index: Int) {
-        bounceIndex = index
-        withAnimation(.spring(response: 0.25, dampingFraction: 0.5)) {
-            bouncePhase = true
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) {
-                bouncePhase = false
-            }
-        }
     }
 }

@@ -1,20 +1,26 @@
 import Foundation
-import CoreData
+import SwiftData
 
-@objc(TaskEntity)
-public final class TaskEntity: NSManagedObject {
-}
+@Model
+final class DailyTask {
+    @Attribute(.unique) var id: UUID
+    var dayStart: Date
+    var slotIndex: Int
+    var title: String
+    var isCompleted: Bool
+    var isDaily: Bool = false
+    var createdAt: Date
+    var modifiedAt: Date
 
-extension TaskEntity {
-    @nonobjc public class func fetchRequest() -> NSFetchRequest<TaskEntity> {
-        NSFetchRequest<TaskEntity>(entityName: "TaskEntity")
+    init(dayStart: Date, slotIndex: Int, title: String, isCompleted: Bool = false, isDaily: Bool = false) {
+        let now = Date()
+        self.id = UUID()
+        self.dayStart = dayStart
+        self.slotIndex = slotIndex
+        self.title = title
+        self.isCompleted = isCompleted
+        self.isDaily = isDaily
+        self.createdAt = now
+        self.modifiedAt = now
     }
-
-    @NSManaged public var id: UUID
-    @NSManaged public var title: String
-    @NSManaged public var taskDate: Date
-    @NSManaged public var isCompleted: Bool
-    @NSManaged public var taskIndex: Int16
-    @NSManaged public var createdAt: Date
-    @NSManaged public var modifiedAt: Date
 }
